@@ -16,6 +16,9 @@ jobs:
         with:
           channel: stable
 
+      - name: Create android folder
+        run: flutter create --platforms=android --org com.addaplay .
+
       - name: Install dependencies
         run: flutter pub get
 
