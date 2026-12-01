@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AddaPlay Admin Panel</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-white min-h-screen p-4 md:p-8">
+  <!-- লগইন -->
+  <div id="loginBox" class="max-w-sm mx-auto mt-24 bg-slate-800 p-6 rounded-xl border border-slate-700">
+    <h1 class="text-xl font-bold text-cyan-400 mb-4">🔐 অ্যাডমিন লগইন</h1>
+    <input id="apiInput" class="w-full mb-3 p-2 rounded bg-slate-900 border border-slate-700 text-sm" placeholder="সার্ভার URL (যেমন https://xxx.onrender.com)" />
+    <input id="secretInput" type="password" class="w-full mb-3 p-2 rounded bg-slate-900 border border-slate-700 text-sm" placeholder="অ্যাডমিন সিক্রেট" />
+    <button id="loginBtn" class="w-full bg-cyan-500 hover:bg-cyan-600 py-2 rounded font-semibold">প্রবেশ করুন</button>
+    <p id="loginErr" class="text-red-400 text-sm mt-3"></p>
+  </div>
+
+  <!-- ড্যাশবোর্ড -->
+  <div id="dash" class="max-w-5xl mx-auto hidden">
+    <div class="flex flex-wrap justify-between items-center mb-6 gap-4">
+      <h1 class="text-2xl font-bold text-cyan-400">🎮 AddaPlay Admin Dashboard</h1>
+      <div class="flex gap-2">
+        <button id="refreshBtn" class="bg-cyan-500 hover:bg-cyan-600 px-4 py-2 rounded-lg font-semibold">🔄 রিফ্রেশ</button>
+        <button id="logoutBtn" class="bg-slate-700 hover:bg-slate-600 px-4 py-2 rounded-lg font-semibold">বের হোন</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+      <div class="bg-slate-800 p-4 rounded-xl border border-slate-700"><p class="text-slate-400 text-sm">মোট ইউজার</p><h2 id="totalUsers" class="text-3xl font-bold mt-1">0</h2></div>
+      <div class="bg-slate-800 p-4 rounded-xl border border-slate-700"><p class="text-slate-400 text-sm">চলমান ভয়েস রুম</p><h2 id="activeVoice" class="text-3xl font-bold text-purple-400 mt-1">0</h2></div>
+      <div class="bg-slate-800 p-4 rounded-xl border border-slate-700"><p class="text-slate-400 text-sm">চলমান গেম রুম</p><h2 id="activeGame" class="text-3xl font-bold text-emerald-400 mt-1">0</h2></div>
+      <div class="bg-slate-800 p-4 rounded-xl border border-slate-700"><p class="text-slate-400 text-sm">পেন্ডিং রিচার্জ</p><h2 id="pendingCount" class="text-3xl font-bold text-amber-400 mt-1">0</h2></div>
+    </div>
+
+    <div class="bg-slate-800 rounded-xl p-5 border border-slate-700 mb-8">
+      <h3 class="text-lg font-bold mb-1">💰 পেন্ডিং রিচার্জ (bKash / Nagad)</h3>
+      <p class="text-xs text-slate-400 mb-4">অ্যাপ্রুভের আগে bKash/Nagad অ্যাপে TrxID ও টাকার পরিমাণ মিলিয়ে নিন।</p>
+      <div id="rechargeList" class="space-y-3 text-sm text-slate-300">লোড হচ্ছে...</div>
+    </div>
+
+    <div class="bg-slate-800 rounded-xl p-5 border border-slate-700">
+      <div class="flex flex-wrap justify-between items-center mb-4 gap-2">
+        <h3 class="text-lg font-bold">👥 ইউজার ম্যানেজমেন্ট</h3>
+        <input id="searchInput" class="p-2 rounded bg-slate-900 border border-slate-700 text-sm" placeholder="নাম / UID / ফোন খুঁজুন" />
+      </div>
+      <div id="userList" class="space-y-3 text-sm text-slate-300">লোড হচ্ছে...</div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let API = localStorage.getItem('adda_api') || '';
+    let SECRET = sessionStorage.getItem('adda_secret') || ''; // সিক্রেট শুধু এই ট্যাবের সেশনে থাকে
+
+    $('apiInput').value = API;
+
+    // কখনো innerHTML-এ ইউজারের ডেটা বসানো হয় না (XSS রোধ)
+    function el(tag, cls, text) {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text !== undefined) e.textContent = text;
+      return e;
+    }
+
+    async function api(path, method = 'GET') {
+      const res = await fetch(`${API}/api/admin${path}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'x-admin-secret': SECRET }
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_) {}
+      if (!res.ok) throw new Error((data && data.message) || `ত্রুটি (${res.status})`);
+      return data;
+    }
+
+    async function login() {
+      API = $('apiInput').value.trim().replace(/\/+$/, '');
+      SECRET = $('secretInput').value;
+      $('loginErr').textContent = '';
+      try {
+        await api('/ping');
+        localStorage.setItem('adda_api', API);
+        sessionStorage.setItem('adda_secret', SECRET);
+        showDash();
+      } catch (e) {
+        $('loginErr').textContent = e.message === 'Failed to fetch' ? 'সার্ভারে কানেক্ট করা যাচ্ছে না' : e.message;
+      }
+    }
+
+    function logout() {
+      sessionStorage.removeItem('adda_secret');
+      SECRET = '';
+      $('dash').classList.add('hidden');
+      $('loginBox').classList.remove('hidden');
+    }
+
+    function showDash() {
+      $('loginBox').classList.add('hidden');
+      $('dash').classList.remove('hidden');
+      loadDashboard();
+    }
+
+    async function loadDashboard() {
+      try {
+        const stats = await api('/stats');
+        $('totalUsers').textContent = stats.totalUsers || 0;
+        $('activeVoice').textContent = stats.activeVoiceRooms || 0;
+        $('activeGame').textContent = stats.activeGameRooms || 0;
+        $('pendingCount').textContent = stats.pendingRecharges || 0;
+        await Promise.all([loadRecharges(), loadUsers()]);
+      } catch (e) {
+        if (/অ্যাডমিন এক্সেস/.test(e.message)) return logout();
+        $('rechargeList').textContent = 'লোড করা যায়নি: ' + e.message;
+      }
+    }
+
+    async function loadRecharges() {
+      const list = await api('/recharges');
+      const box = $('rechargeList');
+      box.replaceChildren();
+      if (!list.length) { box.appendChild(el('p', '', 'কোনো পেন্ডিং রিচার্জ নেই।')); return; }
+      list.forEach((tx) => {
+        const row = el('div', 'flex flex-wrap justify-between items-center bg-slate-900 p-3 rounded-lg gap-2');
+        const info = el('div');
+        const u = tx.userId || {};
+        info.appendChild(el('b', '', u.name || 'User'));
+        info.appendChild(document.createTextNode(` (UID: ${u.uid || '-'}, ${u.phone || '-'}) — `));
+        info.appendChild(el('span', 'text-amber-400', `${tx.amount} Coins`));
+        info.appendChild(document.createTextNode(` | ৳${tx.bdtAmount} | ${tx.paymentMethod}: `));
+        info.appendChild(el('code', 'text-cyan-300', tx.paymentRefId));
+        const btns = el('div', 'flex gap-2');
+        const ok = el('button', 'bg-emerald-500 hover:bg-emerald-600 px-3 py-1 rounded text-white font-semibold', 'Approve ✅');
+        ok.onclick = () => act(`/recharges/${tx._id}/approve`, `${u.name || 'ইউজার'}-কে ${tx.amount} কয়েন (৳${tx.bdtAmount}) দিতে চান? TrxID মিলিয়ে নিয়েছেন?`);
+        const no = el('button', 'bg-red-600 hover:bg-red-700 px-3 py-1 rounded text-white font-semibold', 'Reject');
+        no.onclick = () => act(`/recharges/${tx._id}/reject`, 'এই রিকোয়েস্ট বাতিল করবেন?');
+        btns.append(ok, no);
+        row.append(info, btns);
+        box.appendChild(row);
+      });
+    }
+
+    async function loadUsers() {
+      const q = encodeURIComponent($('searchInput').value.trim());
+      const users = await api(`/users?q=${q}`);
+      const box = $('userList');
+      box.replaceChildren();
+      if (!users.length) { box.appendChild(el('p', '', 'কোনো ইউজার পাওয়া যায়নি।')); return; }
+      users.forEach((u) => {
+        const row = el('div', 'flex flex-wrap justify-between items-center bg-slate-900 p-3 rounded-lg gap-2');
+        const info = el('div');
+        info.appendChild(el('b', '', u.name));
+        info.appendChild(document.createTextNode(` (UID: ${u.uid}) | ${u.phone || '-'} | 🪙 ${u.coins} | 💎 ${u.diamonds}`));
+        const b = el('button', `${u.isBanned ? 'bg-green-600' : 'bg-red-600'} px-3 py-1 rounded text-white text-xs font-semibold`, u.isBanned ? 'Unban' : 'Ban User');
+        b.onclick = () => act(`/users/${u._id}/toggle-ban`, `${u.name}-কে ${u.isBanned ? 'আনব্যান' : 'ব্যান'} করবেন?`);
+        row.append(info, b);
+        box.appendChild(row);
+      });
+    }
+
+    async function act(path, confirmText) {
+      if (!confirm(confirmText)) return;
+      try {
+        const res = await api(path, 'POST');
+        alert(res.message);
+      } catch (e) {
+        alert(e.message);
+      }
+      loadDashboard();
+    }
+
+    let t;
+    $('searchInput').addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => loadUsers().catch(() => {}), 400); });
+    $('loginBtn').onclick = login;
+    $('secretInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+    $('refreshBtn').onclick = loadDashboard;
+    $('logoutBtn').onclick = logout;
+
+    if (API && SECRET) showDash();
+  </script>
+</body>
+</html>
